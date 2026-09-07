@@ -27,13 +27,14 @@ export async function POST(request: Request) {
     const body = await request.json().catch(() => ({}));
     const slug = typeof body.slug === "string" ? body.slug.trim() : "";
     const to = typeof body.to === "string" ? body.to.trim() : "";
+    const force = body.force === true;
 
     const result = to
       ? slug
         ? await sendNewsletterToAddress(slug, to)
         : { ok: false as const, error: "Falta el slug del artículo" }
       : slug
-        ? await broadcastNewsletterPost(slug)
+        ? await broadcastNewsletterPost(slug, { force })
         : await broadcastLatestUnsentPost();
 
     if (!result.ok) {

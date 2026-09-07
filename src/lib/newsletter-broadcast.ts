@@ -108,7 +108,10 @@ export async function sendNewsletterToAddress(slug: string, email: string) {
   };
 }
 
-export async function broadcastNewsletterPost(slug: string) {
+export async function broadcastNewsletterPost(
+  slug: string,
+  options?: { force?: boolean },
+) {
   const post = getPostBySlug(slug);
   if (!post) {
     return { ok: false as const, error: "Artículo no encontrado" };
@@ -117,7 +120,7 @@ export async function broadcastNewsletterPost(slug: string) {
   const existing = await prisma.newsletterBroadcast.findUnique({
     where: { slug },
   });
-  if (existing) {
+  if (existing && !options?.force) {
     return {
       ok: false as const,
       error: `Este artículo ya se envió el ${existing.sentAt.toLocaleString("es-MX")} a ${existing.recipientCount} suscriptores`,
@@ -169,10 +172,15 @@ export async function broadcastNewsletterPost(slug: string) {
     };
   }
 
-  await prisma.newsletterBroadcast.create({
-    data: {
+  await prisma.newsletterBroadcast.upsert({
+    where: { slug },
+    create: {
       slug,
       recipientCount: sentCount,
+    },
+    update: {
+      recipientCount: sentCount,
+      sentAt: new Date(),
     },
   });
 
