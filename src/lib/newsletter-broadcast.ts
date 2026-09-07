@@ -68,6 +68,46 @@ export function buildNewsletterEmailHtml(post: BlogPost, recipientName?: string 
   `.trim();
 }
 
+export async function sendNewsletterToAddress(slug: string, email: string) {
+  const post = getPostBySlug(slug);
+  if (!post) {
+    return { ok: false as const, error: "Artículo no encontrado" };
+  }
+
+  const subscriber = await prisma.newsletterSubscriber.findFirst({
+    where: { email: { equals: email, mode: "insensitive" } },
+  });
+
+  if (!subscriber) {
+    return { ok: false as const, error: "Ese correo no está en la lista de suscriptores" };
+  }
+
+  const result = await sendEmail({
+    to: subscriber.email,
+    subject: `${post.title} | Boletín EOTECHNE`,
+    html: buildNewsletterEmailHtml(post, subscriber.name),
+    replyTo: CONTACT_EMAIL,
+  });
+
+  if (!result.sent) {
+    return {
+      ok: false as const,
+      error: result.error ?? "No se pudo enviar el correo",
+    };
+  }
+
+  return {
+    ok: true as const,
+    slug,
+    title: post.title,
+    url: `${SITE_URL}${getPostPath(slug)}`,
+    to: subscriber.email,
+    sentCount: 1,
+    failedCount: 0,
+    failures: [] as string[],
+  };
+}
+
 export async function broadcastNewsletterPost(slug: string) {
   const post = getPostBySlug(slug);
   if (!post) {

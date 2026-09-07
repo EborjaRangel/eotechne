@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import {
   broadcastLatestUnsentPost,
   broadcastNewsletterPost,
+  sendNewsletterToAddress,
 } from "@/lib/newsletter-broadcast";
 
 export const maxDuration = 300;
@@ -25,10 +26,15 @@ export async function POST(request: Request) {
   try {
     const body = await request.json().catch(() => ({}));
     const slug = typeof body.slug === "string" ? body.slug.trim() : "";
+    const to = typeof body.to === "string" ? body.to.trim() : "";
 
-    const result = slug
-      ? await broadcastNewsletterPost(slug)
-      : await broadcastLatestUnsentPost();
+    const result = to
+      ? slug
+        ? await sendNewsletterToAddress(slug, to)
+        : { ok: false as const, error: "Falta el slug del artículo" }
+      : slug
+        ? await broadcastNewsletterPost(slug)
+        : await broadcastLatestUnsentPost();
 
     if (!result.ok) {
       return NextResponse.json(
