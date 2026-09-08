@@ -108,9 +108,13 @@ export async function sendNewsletterToAddress(slug: string, email: string) {
   };
 }
 
+function normalizeEmail(email: string): string {
+  return email.trim().toLowerCase();
+}
+
 export async function broadcastNewsletterPost(
   slug: string,
-  options?: { force?: boolean },
+  options?: { force?: boolean; excludeEmails?: string[] },
 ) {
   const post = getPostBySlug(slug);
   if (!post) {
@@ -127,9 +131,15 @@ export async function broadcastNewsletterPost(
     };
   }
 
-  const subscribers = await prisma.newsletterSubscriber.findMany({
-    orderBy: { createdAt: "asc" },
-  });
+  const excluded = new Set(
+    (options?.excludeEmails ?? []).map(normalizeEmail).filter(Boolean),
+  );
+
+  const subscribers = (
+    await prisma.newsletterSubscriber.findMany({
+      orderBy: { createdAt: "asc" },
+    })
+  ).filter((subscriber) => !excluded.has(normalizeEmail(subscriber.email)));
 
   if (subscribers.length === 0) {
     return { ok: false as const, error: "No hay suscriptores en el boletín" };
@@ -138,30 +148,27 @@ export async function broadcastNewsletterPost(
   const subject = `${post.title} | Boletín EOTECHNE`;
   let sentCount = 0;
   const failures: string[] = [];
+  const sentTo: string[] = [];
 
-  const concurrency = 4;
-  for (let i = 0; i < subscribers.length; i += concurrency) {
-    const batch = subscribers.slice(i, i + concurrency);
-    const results = await Promise.all(
-      batch.map(async (subscriber) => {
-        const html = buildNewsletterEmailHtml(post, subscriber.name);
-        const result = await sendEmail({
-          to: subscriber.email,
-          subject,
-          html,
-          replyTo: CONTACT_EMAIL,
-        });
-        return { email: subscriber.email, result };
-      }),
-    );
+  // Sequential + delay: GoDaddy SMTP drops/limits parallel bursts and can
+  // report success while only delivering to the mailbox owner.
+  for (const subscriber of subscribers) {
+    const html = buildNewsletterEmailHtml(post, subscriber.name);
+    const result = await sendEmail({
+      to: subscriber.email,
+      subject,
+      html,
+      replyTo: CONTACT_EMAIL,
+    });
 
-    for (const { email, result } of results) {
-      if (result.sent) {
-        sentCount += 1;
-      } else {
-        failures.push(`${email}: ${result.error ?? "error desconocido"}`);
-      }
+    if (result.sent) {
+      sentCount += 1;
+      sentTo.push(subscriber.email);
+    } else {
+      failures.push(`${subscriber.email}: ${result.error ?? "error desconocido"}`);
     }
+
+    await new Promise((resolve) => setTimeout(resolve, 900));
   }
 
   if (sentCount === 0) {
@@ -192,6 +199,8 @@ export async function broadcastNewsletterPost(
     sentCount,
     failedCount: failures.length,
     failures,
+    sentTo,
+    skippedCount: excluded.size,
   };
 }
 

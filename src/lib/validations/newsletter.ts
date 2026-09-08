@@ -5,7 +5,17 @@ export const NEWSLETTER_HONEYPOT_FIELD = "website";
 export const newsletterSchema = Yup.object({
   email: Yup.string()
     .email("Ingresa un correo electrónico válido")
-    .required("El correo es requerido"),
+    .required("El correo es requerido")
+    .test(
+      "no-spam-dots",
+      "Ingresa un correo electrónico válido",
+      (value) => {
+        if (!value) return false;
+        const local = value.split("@")[0] ?? "";
+        // Bot pattern: a.b.c.d.e...@gmail.com
+        return (local.match(/\./g) ?? []).length < 4;
+      },
+    ),
   name: Yup.string().max(100, "Máximo 100 caracteres"),
   notRobot: Yup.boolean()
     .oneOf([true], "Confirma que no eres un robot")
